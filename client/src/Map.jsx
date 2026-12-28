@@ -12,7 +12,7 @@ export default function Map({ center, radius, jobs, active, onSelect, pin, onPic
   useEffect(() => { calls.current = { onSelect, onPick } })
 
   useEffect(() => {
-    const m = L.map(box.current, { zoomControl: false, attributionControl: true }).setView([16.3035, 80.4378], 14)
+    const m = L.map(box.current, { zoomControl: false, zoomSnap: 0.25 }).setView([16.3035, 80.4378], 14)
     L.control.zoom({ position: 'bottomright' }).addTo(m)
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m)
     m.on('click', (e) => calls.current.onPick?.({ lat: e.latlng.lat, lng: e.latlng.wrap().lng }))

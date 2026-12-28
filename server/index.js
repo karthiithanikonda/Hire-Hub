@@ -4,7 +4,8 @@ import { openDb } from './db.js'
 import { refreshDemoDates, seedDemo } from './demo.js'
 
 const root = path.resolve(import.meta.dirname, '..')
-const { PORT = 4300, DATABASE = path.join(root, 'data', 'hirehub.db'), DEMO = '1', SECURE_COOKIES, TRUST_PROXY } = process.env
+// Only this computer can open the app, unless HOST says otherwise (0.0.0.0 for a hosting service).
+const { PORT = 4300, HOST = 'localhost', DATABASE = path.join(root, 'data', 'hirehub.db'), DEMO = '1', SECURE_COOKIES, TRUST_PROXY } = process.env
 
 const db = openDb(DATABASE)
 if (DEMO === '1') {
@@ -17,4 +18,4 @@ server.on('error', (error) => {
   console.error(error.code === 'EADDRINUSE' ? `Port ${PORT} is in use. Close the other program, or set PORT to another number.` : error)
   process.exit(1)
 })
-server.listen(PORT, () => console.log(`Hire-Hub is running: http://localhost:${PORT}`))
+server.listen(PORT, HOST, () => console.log(`Hire-Hub is running: http://localhost:${PORT}`))
