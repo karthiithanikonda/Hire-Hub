@@ -62,7 +62,7 @@ These numbers are called an **embedding**. The model is a **transformer**, the s
 
 **Why not ChatGPT or Gemini?** They need a key and the internet, can cost money, and would receive people's resumes. This model is free, private and takes about 10 ms for a short text on the development computer.
 
-**How do you know that it works?** With 30 test searches that avoid the job's words, the first result was right in 85%, against 8% for words only. The limits were chosen with other searches, so the test is fair. But it is small, and written for the demo.
+**How do you know that it works?** With 26 test searches that avoid the job's words, the first result was right in 22 (85%), against 2 (8%) for words only. In 4 more searches no job fits. The limits were chosen with other searches, so the test is fair. But it is small, and written for the demo.
 
 **Where does it fail?** When no job fits, it often still shows the nearest one: "train driver" gives the van driver. And "coding" finds nothing.
 

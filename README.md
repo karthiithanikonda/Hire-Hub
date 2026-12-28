@@ -90,11 +90,11 @@ This is a content-based recommender. The language model behind "Your own words" 
 
 ## How good is the AI?
 
-Tested with 30 searches that avoid the words of the job:
+Tested with 30 searches that avoid the words of the job. For 26 of them a right job exists, for 4 none does:
 
 | | Words only | Words and meaning |
 | --- | --- | --- |
-| First result is right | 8% | **85%** |
+| First result is right | 2 of 26 (8%) | **22 of 26 (85%)** |
 | Nothing shown when no job fits | 4 of 4 | **1 of 4** |
 
 The test is small and written for this demo. [The AI in Hire-Hub](docs/AI.md) has the method, the failures and the resume reader. Simple words: [How it works](docs/HOW_IT_WORKS.md).

@@ -28,11 +28,11 @@ It was trained by the sentence-transformers project, **not for Hire-Hub and not 
 
 ### Results
 
-30 searches that avoid the words of the job, such as "house electrics" for the electrician. The two limits were chosen with 15 other searches.
+30 searches that avoid the words of the job, such as "house electrics" for the electrician. For 26 of them a right job exists, and the first three rows count only these. For the other 4 no job fits. The two limits were chosen with 15 other searches.
 
 | | Words only | Words and meaning |
 | --- | --- | --- |
-| First result is right | 8% | **85%** |
+| First result is right | 2 of 26 (8%) | **22 of 26 (85%)** |
 | Right jobs found at all | 8% | **79%** |
 | Results that are right | 100% | 76% |
 | Nothing shown when no job fits | 4 of 4 | **1 of 4** |
