@@ -59,6 +59,9 @@ export const job = z
 
 export const apply = z.object({ note: text(0, 500).default('') })
 export const status = z.object({ status: z.enum(['applied', 'shortlisted', 'hired', 'rejected']) })
+export const reading = z.object({ text: z.string().max(5000) })
+export const newPassword = z.object({ old: z.string().max(100), password: z.string().min(8, 'Use at least 8 characters').max(100) })
+export const goodbye = z.object({ password: z.string().max(100) })
 export const message = z.object({ body: text(1, 1000) })
 
 const list = (allowed) => z.string().transform((s) => s.split(',').filter((x) => allowed.includes(x)))
@@ -70,5 +73,5 @@ export const search = z.object({
   types: list(Object.keys(types)).default([]),
   minPay: z.coerce.number().min(0).max(1000000).optional(),
   walkin: z.enum(['any', 'today', 'tomorrow']).optional(),
-  sort: z.enum(['near', 'match', 'pay', 'new']).optional(),
+  sort: z.enum(['fit', 'near', 'match', 'pay', 'new']).optional(),
 })

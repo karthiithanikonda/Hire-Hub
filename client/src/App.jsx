@@ -1,19 +1,24 @@
 import { Briefcase, LogOut, MessageCircle, Plus, Radar as RadarIcon, Search, UserRound } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { io } from 'socket.io-client'
 import { areas } from '../../shared/areas.js'
 import { api, AppContext, useApp } from './lib'
 import { Empty } from './parts'
-import { Activity } from './pages/Activity'
-import { Chat } from './pages/Chat'
-import { Hire, HireJob } from './pages/Hire'
 import { Home } from './pages/Home'
 import { Job } from './pages/Job'
 import { Jobs } from './pages/Jobs'
-import { PostJob } from './pages/PostJob'
 import { Radar } from './pages/Radar'
-import { Login, Profile, Signup } from './pages/Account'
+
+// The start page and the search load at once, the other pages when they are opened.
+const page = (load, name) => lazy(() => load().then((m) => ({ default: m[name] })))
+const account = () => import('./pages/Account')
+const hire = () => import('./pages/Hire')
+const Activity = page(() => import('./pages/Activity'), 'Activity')
+const Chat = page(() => import('./pages/Chat'), 'Chat')
+const PostJob = page(() => import('./pages/PostJob'), 'PostJob')
+const [Login, Profile, Signup] = ['Login', 'Profile', 'Signup'].map((n) => page(account, n))
+const [Hire, HireJob] = ['Hire', 'HireJob'].map((n) => page(hire, n))
 
 const readPlace = () => {
   try {
@@ -82,13 +87,13 @@ export function App() {
   if (error) return <main className="wrap"><Empty title="Hire-Hub is not answering"><p>{error.message}</p></Empty></main>
   if (!session) return null
 
-  const only = (role, page) => (!user ? <Navigate to="/login" state={{ from: pathname }} replace /> : role && user.role !== role ? <Navigate to="/" replace /> : page)
+  const only = (role, view) => (!user ? <Navigate to="/login" state={{ from: pathname }} replace /> : role && user.role !== role ? <Navigate to="/" replace /> : view)
   return (
     <AppContext.Provider value={value}>
       <a className="skip" href="#main">Skip to content</a>
       <Header />
       <main id="main">
-        <Routes>
+        <Suspense fallback={null}><Routes>
           <Route path="/" element={user ? <Navigate to={user.role === 'employer' ? '/hire' : '/jobs'} replace /> : <Home />} />
           <Route path="/jobs" element={<Jobs />} />
           <Route path="/jobs/:id" element={<Job />} />
@@ -102,7 +107,7 @@ export function App() {
           <Route path="/hire/new" element={only('employer', <PostJob />)} />
           <Route path="/hire/:id" element={only('employer', <HireJob />)} />
           <Route path="*" element={<Empty title="This page does not exist"><Link className="btn" to="/">Go to the start page</Link></Empty>} />
-        </Routes>
+        </Routes></Suspense>
       </main>
       <div className="toasts" role="status">
         {notes.map((n) => (n.to ? <Link key={n.id} to={n.to} onClick={() => setNotes((all) => all.filter((x) => x.id !== n.id))}>{n.text}</Link> : <p key={n.id}>{n.text}</p>))}
@@ -112,13 +117,11 @@ export function App() {
 }
 
 function Header() {
-  const { user, unread, enter } = useApp()
-  const navigate = useNavigate()
+  const { user, unread } = useApp()
   const seeker = user?.role !== 'employer'
   const logout = async () => {
     await api('POST', '/logout').catch(() => {})
-    enter({ user: null, unread: 0 })
-    navigate('/')
+    window.location.assign('/') // a fresh page, so nothing of this person stays in memory
   }
   return (
     <header className="top">

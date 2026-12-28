@@ -2,7 +2,7 @@ import { Bookmark, MessageCircle } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ago, api, pay, statusName, typeName, useApp, useLoad, walkinText } from '../lib'
-import { Empty, Loaded, MapBox, Notice, Stone, WalkinTag } from '../parts'
+import { Empty, JobRow, Loaded, MapBox, Notice, Stone, WalkinTag } from '../parts'
 import { Breakdown } from './Home'
 
 export function Job() {
@@ -56,6 +56,7 @@ function JobView({ job, reload }) {
           <h2>Where it is</h2>
           <MapBox center={place} radius={Math.max(1, job.km * 1.2)} jobs={[job]} active={job.id} />
           <p className="soft small">The distance is a straight line from {place.area}. The road can be longer. <a href={`https://www.openstreetmap.org/directions?from=${place.lat}%2C${place.lng}&to=${job.lat}%2C${job.lng}`} target="_blank" rel="noreferrer">Show the way</a></p>
+          <Similar job={job} place={place} />
         </div>
         <aside className="actions">
           {!job.open && <Notice>This job is closed.</Notice>}
@@ -93,4 +94,11 @@ function JobView({ job, reload }) {
       </div>
     </div>
   )
+}
+
+/** Jobs about the same kind of work, found by meaning. */
+function Similar({ job, place }) {
+  const { data } = useLoad(`/jobs/${job.id}/similar?lat=${place.lat}&lng=${place.lng}`)
+  if (!data?.length) return null
+  return <><h2>Similar jobs</h2><ul className="jobs">{data.map((j) => <JobRow key={j.id} job={j} />)}</ul></>
 }

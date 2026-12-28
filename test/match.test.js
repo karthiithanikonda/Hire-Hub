@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { bearing, box, distanceKm } from '../shared/geo.js'
-import { buildIdf, matchJob, scoreDistance, scoreSkills, weights } from '../shared/match.js'
+import { adviseSkills, buildIdf, matchJob, scoreDistance, scoreSkills, weights, wordFit } from '../shared/match.js'
 import { monthlyPay, parseQuery } from '../shared/query.js'
 import { canonical, findSkills, tidySkills } from '../shared/skills.js'
 
@@ -57,9 +57,23 @@ test('the parts explain the total', () => {
   ]
   const idf = buildIdf(jobs)
   const person = { skills: ['React'], about: 'I build screens in React', types: ['intern'], radius: 5 }
-  const [good, bad] = jobs.map((j) => matchJob(person, j, idf))
+  const [good, bad] = jobs.map((j) => matchJob(person, j, wordFit(person, j, idf)))
   assert.ok(good.score > 90 && bad.score < 30, `${good.score} ${bad.score}`)
   for (const m of [good, bad]) assert.ok(Math.abs(Object.values(m.parts).reduce((s, p) => s + p.points, 0) - m.score) <= 2)
+})
+
+test('advice names the skill that lifts the most scores', () => {
+  const person = { skills: ['React'], types: [], radius: 5 }
+  const job = (id, skills) => {
+    const j = { id, title: `Job ${id}`, type: 'full', skills, km: 1, textFit: 0.5 }
+    return { ...j, match: matchJob(person, j, 0.5) }
+  }
+  const [first, ...rest] = adviseSkills(person, [job(1, ['React', 'SQL']), job(2, ['React', 'SQL']), job(3, ['React', 'Teaching'])])
+  assert.equal(first.skill, 'SQL')
+  assert.deepEqual(first.jobs.map((j) => j.id), [1, 2])
+  assert.ok(first.jobs.every((j) => j.after > j.before))
+  assert.deepEqual(rest.map((r) => r.skill), ['Teaching'])
+  assert.deepEqual(adviseSkills(person, [job(1, ['React'])]), [])
 })
 
 test('sentences become filters', () => {

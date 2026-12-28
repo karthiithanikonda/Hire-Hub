@@ -1,16 +1,20 @@
 import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import path from 'node:path'
+import compression from 'compression'
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
 import helmet from 'helmet'
 import { Server } from 'socket.io'
 import { bearing, box, distanceKm } from '../shared/geo.js'
-import { buildIdf, matchJob } from '../shared/match.js'
+import { adviseSkills, buildIdf, matchJob, wordFit } from '../shared/match.js'
 import { monthlyPay, parseQuery } from '../shared/query.js'
 import { canonical } from '../shared/skills.js'
+import { jobVector, personVector, similarity } from './ai.js'
 import { checkPassword, createSessions, hashPassword, sameOrigin } from './auth.js'
+import { readPdf } from './pdf.js'
 import * as rules from './rules.js'
+import { readSkills } from './skillReader.js'
 import { addDays, indiaNow, walkinState } from './time.js'
 
 class HttpError extends Error {
@@ -28,14 +32,37 @@ const check = (schema, data) => {
   const fields = Object.fromEntries(result.error.issues.map((i) => [i.path.join('.'), i.message]))
   return fail(400, result.error.issues[0].message, fields)
 }
+// A job counts as "about the same thing" when it is this similar to the search, and at least 75% as similar
+// as the best job. Both limits were chosen with test/eval, see docs/AI.md.
+export const sameTopic = 0.28
+const nearBest = 0.75
 const round = (km) => Math.round(km * 10) / 10
 
-export function createApp(db, { secure = false, trustProxy = false, limits = true, dist } = {}) {
+export async function createApp(db, { ai = null, secure = false, trustProxy = false, limits = true, dist } = {}) {
   const app = express()
   const server = createServer(app)
   const sessions = createSessions(db, { secure })
   const io = new Server(server, { allowRequest: (req, done) => done(null, sameOrigin(req.headers)), maxHttpBufferSize: 10000 })
   const tell = (userId, event, data) => io.to(`user:${userId}`).emit(event, data)
+
+  // ---------- Meaning of texts ----------
+  // Vectors are kept in memory, because every search compares many of them.
+  const vectors = { users: new Map(), jobs: new Map() }
+  const read = { users: personVector, jobs: jobVector }
+  const learn = async (table, id, row) => {
+    const vector = ai && (await read[table](ai, row))
+    db.run(`UPDATE ${table} SET vector = ? WHERE id = ?`, vector ? new Uint8Array(vector.buffer) : null, id)
+    if (vector) vectors[table].set(id, vector)
+    else vectors[table].delete(id)
+  }
+  if (ai) {
+    for (const table of ['users', 'jobs']) {
+      for (const row of db.all(`SELECT * FROM ${table}`)) {
+        if (row.vector) vectors[table].set(row.id, new Float32Array(row.vector.slice().buffer))
+        else if (row.role !== 'employer') await learn(table, row.id, { ...row, skills: JSON.parse(row.skills) })
+      }
+    }
+  }
 
   if (trustProxy) app.set('trust proxy', 1)
   app.use(
@@ -52,6 +79,11 @@ export function createApp(db, { secure = false, trustProxy = false, limits = tru
       },
     }),
   )
+  app.use((req, res, next) => {
+    res.set('Permissions-Policy', 'camera=(), payment=(), usb=(), geolocation=(self), microphone=(self)')
+    next()
+  })
+  app.use(compression())
   app.use(express.json({ limit: '50kb' }))
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -86,6 +118,7 @@ export function createApp(db, { secure = false, trustProxy = false, limits = tru
       'INSERT INTO users (role, name, business, email, password, about, skills, types, area, lat, lng, radius, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
       u.role, u.name, u.business, u.email, password, u.about, JSON.stringify(u.skills), JSON.stringify(u.types), u.area, u.lat, u.lng, u.radius, new Date().toISOString(),
     )
+    if (u.role === 'seeker') await learn('users', lastInsertRowid, u)
     sessions.start(res, lastInsertRowid)
     res.status(201).json(session({ ...u, id: lastInsertRowid }))
   })
@@ -106,12 +139,52 @@ export function createApp(db, { secure = false, trustProxy = false, limits = tru
     res.json({})
   })
 
-  app.put('/api/me', need(), (req, res) => {
+  app.put('/api/me', need(), async (req, res) => {
     const u = check(rules.profile, req.body)
     if (req.user.role === 'employer' && u.business.length < 2) fail(400, 'Enter the name of your business', { business: 'Enter the name of your business' })
     db.run('UPDATE users SET name=?, business=?, about=?, skills=?, types=?, area=?, lat=?, lng=?, radius=? WHERE id=?',
       u.name, u.business, u.about, JSON.stringify(u.skills), JSON.stringify(u.types), u.area, u.lat, u.lng, u.radius, req.user.id)
+    if (req.user.role === 'seeker') await learn('users', req.user.id, u)
     res.json(session({ ...req.user, ...u }))
+  })
+
+  // The public demo accounts are shared, so nobody may lock others out of them.
+  const ownAccount = async (req, password) => {
+    if (req.user.demo) fail(403, 'This does not work with a demo account')
+    if (!(await checkPassword(password, req.user.password))) fail(400, 'The password is wrong', { password: 'The password is wrong' })
+  }
+  app.put('/api/me/password', guard(20), need(), async (req, res) => {
+    const { old, password } = check(rules.newPassword, req.body)
+    await ownAccount(req, old)
+    db.run('UPDATE users SET password = ? WHERE id = ?', await hashPassword(password), req.user.id)
+    db.run('DELETE FROM sessions WHERE user_id = ?', req.user.id) // signs out all other devices
+    io.in(`user:${req.user.id}`).disconnectSockets()
+    sessions.start(res, req.user.id)
+    res.json({})
+  })
+  app.delete('/api/me', guard(20), need(), async (req, res) => {
+    await ownAccount(req, check(rules.goodbye, req.body).password)
+    for (const { id } of db.all('SELECT id FROM jobs WHERE employer_id = ?', req.user.id)) vectors.jobs.delete(id)
+    vectors.users.delete(req.user.id)
+    db.run('DELETE FROM users WHERE id = ?', req.user.id) // jobs, applications, chats and sessions go with it
+    jobsChanged()
+    io.in(`user:${req.user.id}`).disconnectSockets()
+    sessions.end(req, res)
+    res.json({})
+  })
+
+  // ---------- Reading skills from a text or a resume ----------
+  const reader = rateLimit({ windowMs: 60000, limit: limits ? 30 : 1e9, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many texts at once. Please wait a minute.' } })
+  app.post('/api/skills', reader, async (req, res) => {
+    const { text } = check(rules.reading, req.body)
+    res.json({ skills: await readSkills(text, ai) })
+  })
+  app.post('/api/resume', reader, express.raw({ type: 'application/pdf', limit: '3mb' }), async (req, res) => {
+    // The first bytes of every PDF are the same. The file is read in memory and never saved.
+    if (!Buffer.isBuffer(req.body) || req.body.subarray(0, 5).toString() !== '%PDF-') fail(400, 'Choose a PDF file')
+    const text = await readPdf(req.body).catch(() => fail(400, 'This PDF could not be read'))
+    if (text.trim().length < 30) fail(400, 'No text found. A photo or scan of a resume cannot be read')
+    res.json({ skills: await readSkills(text, ai) })
   })
 
   // ---------- Jobs ----------
@@ -134,10 +207,16 @@ export function createApp(db, { secure = false, trustProxy = false, limits = tru
   let idf = null
   const jobsChanged = () => (idf = null)
   const getIdf = () => (idf ??= buildIdf(db.all('SELECT title, category, description, skills FROM jobs WHERE open = 1').map((j) => ({ ...j, skills: JSON.parse(j.skills) }))))
-  const withMatch = (job, user) => (user?.role === 'seeker' ? { ...job, match: matchJob(user, job, getIdf()) } : job)
+  /** 0 to 1. Unrelated texts reach about 0.1 and very close ones about 0.6, so this range is stretched. */
+  const textFit = (person, job) => {
+    const [a, b] = [vectors.users.get(person.id), vectors.jobs.get(job.id)]
+    return a && b ? Math.max(0, Math.min(1, (similarity(a, b) - 0.1) / 0.5)) : wordFit(person, job, getIdf())
+  }
+  const match = (person, job) => matchJob(person, job, textFit(person, job))
+  const withMatch = (job, user) => (user?.role === 'seeker' ? { ...job, match: match(user, job) } : job)
   const finish = (job) => ({ ...job, km: job.km === null ? null : round(job.km) })
 
-  app.get('/api/jobs', (req, res) => {
+  app.get('/api/jobs', async (req, res) => {
     const f = check(rules.search, req.query)
     const from = f.lat !== undefined && f.lng !== undefined ? { lat: f.lat, lng: f.lng } : req.user
     if (!from) fail(400, 'Choose a place first')
@@ -162,14 +241,22 @@ export function createApp(db, { secure = false, trustProxy = false, limits = tru
       })
     if (needles.length) {
       const skill = canonical(asked.text).toLowerCase()
-      jobs = jobs.filter((j) => {
-        const text = `${j.title} ${j.business} ${j.category} ${j.area} ${j.skills.join(' ')} ${j.description}`.toLowerCase()
-        return needles.every((n) => text.includes(n)) || j.skills.some((s) => s.toLowerCase() === skill)
-      })
+      const meaning = ai && (await ai.embed(asked.text))
+      jobs = jobs
+        .map((j) => {
+          const text = `${j.title} ${j.business} ${j.category} ${j.area} ${j.skills.join(' ')} ${j.description}`.toLowerCase()
+          const words = needles.every((n) => text.includes(n)) || j.skills.some((s) => s.toLowerCase() === skill)
+          const close = meaning && vectors.jobs.has(j.id) ? similarity(meaning, vectors.jobs.get(j.id)) : 0
+          return { ...j, found: words ? 'words' : 'meaning', close, fit: (words ? 1 : 0) + close }
+        })
+      const limit = Math.max(sameTopic, nearBest * Math.max(0, ...jobs.map((j) => j.close)))
+      jobs = jobs.filter((j) => j.found === 'words' || j.close >= limit)
     }
     jobs = jobs.map((j) => withMatch(j, req.user))
-    const sort = f.sort ?? 'near'
+    const plain = req.user?.role === 'seeker' ? 'match' : 'near'
+    const sort = f.sort === 'fit' && !needles.length ? plain : (f.sort ?? 'near')
     const order = {
+      fit: (a, b) => b.fit - a.fit,
       near: (a, b) => a.km - b.km,
       match: (a, b) => (b.match?.score ?? 0) - (a.match?.score ?? 0) || a.km - b.km,
       pay: (a, b) => monthlyPay(b.payMax, b.payPer) - monthlyPay(a.payMax, a.payPer),
@@ -179,7 +266,7 @@ export function createApp(db, { secure = false, trustProxy = false, limits = tru
     const saved = new Set(req.user ? db.all('SELECT job_id FROM saved WHERE seeker_id = ?', req.user.id).map((s) => s.job_id) : [])
     res.json({
       total: jobs.length,
-      jobs: jobs.slice(0, 100).map((j) => ({ ...finish(j), saved: saved.has(j.id) })),
+      jobs: jobs.slice(0, 100).map(({ fit: _fit, close: _close, ...j }) => ({ ...finish(j), saved: saved.has(j.id) })),
       used: { radius, types: wantedTypes, minPay, walkin: walkinDay ?? null, text: asked.text },
     })
   })
@@ -210,6 +297,25 @@ export function createApp(db, { secure = false, trustProxy = false, limits = tru
     res.json({ ...finish(from ? withMatch(job, req.user) : job), ...mark, mine })
   })
 
+  app.get('/api/jobs/:id/similar', (req, res) => {
+    const job = findJob(req.params.id)
+    const mine = vectors.jobs.get(job.id)
+    if (!mine) return res.json([])
+    const at = check(rules.search, req.query)
+    const from = at.lat !== undefined && at.lng !== undefined ? at : (req.user ?? job)
+    const area = box(from, 20)
+    const now = indiaNow()
+    res.json(
+      db.all(`${jobSelect} WHERE j.open = 1 AND j.id <> ? AND j.lat BETWEEN ? AND ? AND j.lng BETWEEN ? AND ?`, job.id, area.south, area.north, area.west, area.east)
+        .filter((row) => vectors.jobs.has(row.id))
+        .map((row) => ({ row, close: similarity(mine, vectors.jobs.get(row.id)) }))
+        .filter((x) => x.close >= sameTopic)
+        .sort((a, b) => b.close - a.close)
+        .slice(0, 3)
+        .map(({ row }) => finish(withMatch(jobView(row, from, now), req.user))),
+    )
+  })
+
   const saveWalkin = (jobId, w) => {
     if (walkinState(w) === 'over') fail(400, 'The interview time is already over', { 'walkin.day': 'Choose a later time' })
     db.run(`INSERT INTO walkins (job_id, day, starts, ends, place, seats) VALUES (?,?,?,?,?,?)
@@ -217,7 +323,7 @@ export function createApp(db, { secure = false, trustProxy = false, limits = tru
       jobId, w.day, w.starts, w.ends, w.place, w.seats)
   }
 
-  app.post('/api/jobs', need('employer'), (req, res) => {
+  app.post('/api/jobs', need('employer'), async (req, res) => {
     const j = check(rules.job, req.body)
     const id = db.transaction(() => {
       const { lastInsertRowid } = db.run(
@@ -227,6 +333,7 @@ export function createApp(db, { secure = false, trustProxy = false, limits = tru
       if (j.walkin) saveWalkin(lastInsertRowid, j.walkin)
       return lastInsertRowid
     })
+    await learn('jobs', id, j)
     jobsChanged()
     res.status(201).json({ id })
   })
@@ -304,6 +411,16 @@ export function createApp(db, { secure = false, trustProxy = false, limits = tru
     })
   })
 
+  app.get('/api/advice', need('seeker'), (req, res) => {
+    const now = indiaNow()
+    const area = box(req.user, req.user.radius)
+    const jobs = db.all(`${jobSelect} WHERE j.open = 1 AND j.lat BETWEEN ? AND ? AND j.lng BETWEEN ? AND ?`, area.south, area.north, area.west, area.east)
+      .map((row) => jobView(row, req.user, now))
+      .filter((j) => j.km <= req.user.radius)
+      .map((j) => ({ ...withMatch(j, req.user), textFit: textFit(req.user, j) }))
+    res.json(adviseSkills(req.user, jobs))
+  })
+
   // ---------- Employers ----------
   app.get('/api/hire', need('employer'), (req, res) => {
     const now = indiaNow()
@@ -325,10 +442,10 @@ export function createApp(db, { secure = false, trustProxy = false, limits = tru
        LEFT JOIN tokens t ON t.seeker_id = u.id AND t.walkin_id = ?
        WHERE a.job_id IS NOT NULL OR t.walkin_id IS NOT NULL`, job.id, job.walkin?.id ?? null)
     const list = people.map((p) => {
-      const person = { skills: JSON.parse(p.skills), types: JSON.parse(p.types), radius: p.radius, about: p.about }
+      const person = { id: p.id, skills: JSON.parse(p.skills), types: JSON.parse(p.types), radius: p.radius, about: p.about }
       const km = distanceKm(p, job)
       // Employers see how far away someone lives, never where.
-      return { id: p.id, name: p.name, about: p.about, skills: person.skills, km: round(km), status: p.status, note: p.note, appliedAt: p.applied_at, token: p.number, match: matchJob(person, { ...job, km }, getIdf()) }
+      return { id: p.id, name: p.name, about: p.about, skills: person.skills, km: round(km), status: p.status, note: p.note, appliedAt: p.applied_at, token: p.number, match: match(person, { ...job, km }) }
     })
     res.json({
       job,

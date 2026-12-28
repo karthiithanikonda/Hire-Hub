@@ -9,7 +9,7 @@ export default function Map({ center, radius, jobs, active, onSelect, pin, onPic
   const map = useRef(null)
   const layer = useRef(null)
   const calls = useRef({})
-  useEffect(() => { calls.current = { onSelect, onPick } })
+  useEffect(() => { Object.assign(calls.current, { onSelect, onPick }) })
 
   useEffect(() => {
     const m = L.map(box.current, { zoomControl: false, zoomSnap: 0.25 }).setView([16.3035, 80.4378], 14)
@@ -18,15 +18,24 @@ export default function Map({ center, radius, jobs, active, onSelect, pin, onPic
     m.on('click', (e) => calls.current.onPick?.({ lat: e.latlng.lat, lng: e.latlng.wrap().lng }))
     map.current = m
     layer.current = L.layerGroup().addTo(m)
-    const watch = new ResizeObserver(() => m.invalidateSize())
+    let hidden = !box.current.clientWidth
+    const watch = new ResizeObserver(() => {
+      m.invalidateSize()
+      // On phones the map starts hidden. It can only find the right zoom once it has a size.
+      if (hidden && box.current?.clientWidth) { hidden = false; calls.current.fit?.() }
+    })
     watch.observe(box.current)
     return () => { watch.disconnect(); m.remove() }
   }, [])
 
   const { lat, lng } = center
   useEffect(() => {
-    if (radius) map.current.fitBounds(L.latLng(lat, lng).toBounds(radius * 2000), { animate: false })
-    else map.current.setView([lat, lng], Math.max(map.current.getZoom(), 14), { animate: false })
+    const fit = () => {
+      if (radius) map.current.fitBounds(L.latLng(lat, lng).toBounds(radius * 2000), { animate: false })
+      else map.current.setView([lat, lng], Math.max(map.current.getZoom(), 14), { animate: false })
+    }
+    calls.current.fit = fit
+    fit()
   }, [lat, lng, radius])
 
   useEffect(() => {

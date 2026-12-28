@@ -100,6 +100,10 @@ export function openDb(file) {
   const raw = new DatabaseSync(file)
   if (file !== ':memory:') raw.exec('PRAGMA journal_mode = WAL')
   raw.exec(schema)
+  // "vector" came later: the meaning of a job or a profile as numbers. Older database files get the column here.
+  for (const table of ['users', 'jobs']) {
+    if (!raw.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === 'vector')) raw.exec(`ALTER TABLE ${table} ADD COLUMN vector BLOB`)
+  }
   const cache = new Map()
   const prepare = (sql) => {
     if (!cache.has(sql)) cache.set(sql, raw.prepare(sql))

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { VoiceButton } from '../ai'
 import { api, pay, useApp, useLoad, walkinText } from '../lib'
 import { PlaceSelect, Stone, WalkinTag } from '../parts'
 import { RadarDial } from './Radar'
@@ -44,8 +45,9 @@ export function Home() {
           <h1>Find jobs right around you</h1>
           <p className="lead">Shops, clinics, startups and delivery teams near your home are hiring. See how far each job is, how well it fits you and where you can walk in today.</p>
           <form className="find" onSubmit={(e) => { e.preventDefault(); navigate(`/jobs?q=${encodeURIComponent(text)}`) }}>
-            <label><span>What work?</span><input value={text} maxLength={200} onChange={(e) => setText(e.target.value)} placeholder="part-time shop job within 2 km" /></label>
+            <label><span>What work?</span><input value={text} maxLength={200} onChange={(e) => setText(e.target.value)} placeholder="make coffee for guests, within 2 km" /></label>
             <label><span>Near</span><PlaceSelect place={place} onChange={setPlace} /></label>
+            <VoiceButton onText={(spoken, done) => { setText(spoken); if (done) navigate(`/jobs?q=${encodeURIComponent(spoken.trim())}`) }} />
             <button className="btn dark">Find jobs</button>
           </form>
         </div>
@@ -69,11 +71,12 @@ export function Home() {
 
       <section className="wrap split">
         <div>
-          <h2>A match score you can check</h2>
-          <p>Every job gets points for skills, distance, type of work and your own words. You see where each point comes from, and which skill is still missing.</p>
+          <h2>AI that understands what you mean</h2>
+          <p>A language model reads the meaning of your words, so “repair smartphones” finds a job called Mobile Repair Trainee. It runs on this server and sends nothing to another company.</p>
+          <p>Every match score shows where its points come from and which skill is still missing.</p>
           <DemoButtons />
         </div>
-        <Breakdown match={{ score: 83, parts: { skills: { points: 36, of: 45 }, distance: { points: 22, of: 25 }, type: { points: 15, of: 15 }, text: { points: 10, of: 15 } }, matched: ['JavaScript', 'React'], related: ['Git'], missing: [] }} example />
+        <Breakdown match={{ score: 90, parts: { skills: { points: 32, of: 40 }, distance: { points: 18, of: 20 }, type: { points: 15, of: 15 }, text: { points: 25, of: 25 } }, matched: ['JavaScript', 'React'], related: ['Git'], missing: [] }} example />
       </section>
 
       <section className="night">
@@ -107,7 +110,7 @@ export function Home() {
   )
 }
 
-const partNames = { skills: 'Skills', distance: 'Distance', type: 'Type of work', text: 'About you' }
+const partNames = { skills: 'Skills', distance: 'Distance', type: 'Type of work', text: 'Your own words' }
 export function Breakdown({ match, example }) {
   return (
     <div className="breakdown">
@@ -118,7 +121,7 @@ export function Breakdown({ match, example }) {
           return (
             <div key={key}>
               <dt>{name}</dt>
-              <dd><span className="bar" style={{ '--w': of / 45 }}><i style={{ width: `${(points / of) * 100}%` }} /></span>{points} of {of}</dd>
+              <dd><span className="bar" style={{ '--w': of / 40 }}><i style={{ width: `${(points / of) * 100}%` }} /></span>{points} of {of}</dd>
             </div>
           )
         })}

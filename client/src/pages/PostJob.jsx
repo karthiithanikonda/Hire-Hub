@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { types } from '../../../shared/query.js'
-import { findSkills } from '../../../shared/skills.js'
+import { SkillReader } from '../ai'
 import { api, today, useApp } from '../lib'
 import { Field, Notice, PlaceField, SkillsField } from '../parts'
 import { useForm } from './Account'
@@ -33,7 +33,6 @@ export function PostJob() {
   const f = useForm({ title: '', category: 'Shop', type: 'full', description: '', skills: [], payMin: '', payMax: '', payPer: 'month', openings: 1, walkin: null, area: user.area, lat: user.lat, lng: user.lng })
   const { values, set, setValues, fields } = f
   const number = (name) => (e) => set(name)(e.target.value === '' ? '' : Number(e.target.value))
-  const found = findSkills(`${values.title} ${values.description}`).filter((s) => !values.skills.includes(s))
   return (
     <div className="wrap narrow">
       <h1>Post a job</h1>
@@ -44,7 +43,7 @@ export function PostJob() {
           <Field label="Type">{(p) => <select {...p} value={values.type} onChange={set('type')}>{Object.entries(types).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>}</Field>
         </div>
         <Field label="What will the person do?" hint="Tasks, hours and days off" error={fields.description}>{(p) => <textarea {...p} rows="4" required minLength={20} maxLength={2000} value={values.description} onChange={set('description')} />}</Field>
-        {found.length > 0 && <p className="found-skills">From your text: {found.map((s) => <button type="button" key={s} className="chip-btn" onClick={() => setValues((v) => ({ ...v, skills: [...v.skills, s].slice(0, 12) }))}>Add {s}</button>)}</p>}
+        <SkillReader text={`${values.title}. ${values.description}`} skills={values.skills} onAdd={(s) => setValues((v) => ({ ...v, skills: [...v.skills, s].slice(0, 12) }))} />
         <SkillsField label="Skills needed" hint="Leave this empty if anyone can start" value={values.skills} onChange={set('skills')} error={fields.skills} />
         <div className="pair three">
           <Field label="Pay from (₹)" error={fields.payMin}>{(p) => <input {...p} type="number" required min="1" max="1000000" value={values.payMin} onChange={number('payMin')} />}</Field>

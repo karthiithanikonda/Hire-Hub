@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
-import { findSkills } from '../../../shared/skills.js'
 import { types } from '../../../shared/query.js'
-import { api, useApp } from '../lib'
+import { SkillReader } from '../ai'
+import { api, useApp, useLoad } from '../lib'
 import { Choices, Field, Notice, PlaceField, SkillsField } from '../parts'
 import { DemoButtons } from './Home'
 
@@ -51,11 +51,10 @@ export function Login() {
 
 function SeekerFields({ f }) {
   const { values, set, setValues, fields } = f
-  const found = findSkills(values.about).filter((s) => !values.skills.includes(s))
   return (
     <>
       <Field label="About you" hint="One or two sentences. What have you done, and what are you looking for?" error={fields.about}>{(p) => <textarea {...p} rows="3" maxLength={600} value={values.about} onChange={set('about')} />}</Field>
-      {found.length > 0 && <p className="found-skills">From your text: {found.map((s) => <button type="button" key={s} className="chip-btn" onClick={() => setValues((v) => ({ ...v, skills: [...v.skills, s].slice(0, 12) }))}>Add {s}</button>)}</p>}
+      <SkillReader resume text={values.about} skills={values.skills} onAdd={(s) => setValues((v) => ({ ...v, skills: [...v.skills, s].slice(0, 12) }))} />
       <SkillsField label="Your skills" value={values.skills} onChange={set('skills')} error={fields.skills} />
       <Choices label="Work you want (none means all)" options={types} value={values.types} onChange={set('types')} />
       <Field label={`How far will you go? ${values.radius} km`}>{(p) => <input {...p} type="range" min="1" max="20" value={values.radius} onChange={(e) => set('radius')(Number(e.target.value))} />}</Field>
@@ -102,6 +101,7 @@ export function Profile() {
   return (
     <div className="wrap narrow">
       <h1>Your profile</h1>
+      {user.role === 'seeker' && <Advice key={JSON.stringify([user.skills, user.radius, user.lat, user.about, user.types])} />}
       <form onSubmit={f.send(async (v) => { enter(await api('PUT', '/me', v)); toast('Your profile is saved.') })}>
         <Field label="Your name" error={fields.name}>{(p) => <input {...p} required minLength={2} maxLength={60} value={values.name} onChange={set('name')} />}</Field>
         {user.role === 'employer'
@@ -111,6 +111,53 @@ export function Profile() {
         {f.error && <Notice tone="bad">{f.error.message}</Notice>}
         <button className="btn wide" disabled={f.busy}>Save</button>
       </form>
+      {!user.demo && <Safety />}
     </div>
+  )
+}
+
+/** Which new skill would lift the most match scores nearby? */
+function Advice() {
+  const { data } = useLoad('/advice')
+  if (!data?.length) return null
+  return (
+    <section className="walkin-box">
+      <h2>What to learn next</h2>
+      <p>These skills would lift your match score the most, for jobs near you that already fit a little.</p>
+      <ul className="advice">
+        {data.map((a) => (
+          <li key={a.skill}>
+            <b>{a.skill}</b>
+            {a.jobs.slice(0, 2).map((j) => <span key={j.id}><Link to={`/jobs/${j.id}`}>{j.title}</Link> {j.before}% to {j.after}%</span>)}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function Safety() {
+  const { toast } = useApp()
+  const f = useForm({ old: '', password: '' })
+  const g = useForm({ password: '' })
+  return (
+    <>
+      <h2 className="apart">Change your password</h2>
+      <form onSubmit={f.send(async (v) => { await api('PUT', '/me/password', v); f.setValues({ old: '', password: '' }); toast('Your password is changed. Other devices are signed out.') })}>
+        <Field label="Old password">{(p) => <input {...p} type="password" autoComplete="current-password" required value={f.values.old} onChange={f.set('old')} />}</Field>
+        <Field label="New password" hint="At least 8 characters">{(p) => <input {...p} type="password" autoComplete="new-password" required minLength={8} maxLength={100} value={f.values.password} onChange={f.set('password')} />}</Field>
+        {f.error && <Notice tone="bad">{f.error.message}</Notice>}
+        <button className="btn plain" disabled={f.busy}>Change password</button>
+      </form>
+      <details className="apart">
+        <summary>Delete my account</summary>
+        <form onSubmit={g.send(async (v) => { await api('DELETE', '/me', v); window.location.assign('/') })}>
+          <p>This removes your profile, applications, jobs and chats. It cannot be undone.</p>
+          <Field label="Your password">{(p) => <input {...p} type="password" autoComplete="current-password" required value={g.values.password} onChange={g.set('password')} />}</Field>
+          {g.error && <Notice tone="bad">{g.error.message}</Notice>}
+          <button className="btn danger" disabled={g.busy}>Delete everything</button>
+        </form>
+      </details>
+    </>
   )
 }

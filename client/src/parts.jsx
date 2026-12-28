@@ -43,6 +43,7 @@ export function JobRow({ job, active, onHover, children }) {
         <p className="tags">
           {!job.open && <span className="tag">Closed</span>}
           <WalkinTag walkin={job.walkin} />
+          {job.found === 'meaning' && <span className="tag">Similar meaning</span>}
           {job.match?.matched.map((s) => <span key={s} className="tag have">{s}</span>)}
         </p>
         {children}

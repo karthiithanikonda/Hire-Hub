@@ -14,20 +14,25 @@
     "reset": "node --disable-warning=ExperimentalWarning server/reset.js",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\"",
     "lint": "eslint .",
-    "bench": "node test/bench.js"
+    "bench": "node test/bench.js",
+    "eval": "node --disable-warning=ExperimentalWarning test/eval/run.js"
   },
   "dependencies": {
     "@fontsource-variable/overpass": "^6.0.1",
+    "@huggingface/tokenizers": "^0.3.0",
+    "compression": "^1.8.2",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.96.0",
+    "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.8",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
+    "unpdf": "^3.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { loadAi } from './ai.js'
 import { createApp } from './app.js'
 import { openDb } from './db.js'
 import { refreshDemoDates, seedDemo } from './demo.js'
@@ -13,7 +14,7 @@ if (DEMO === '1') {
   setInterval(() => refreshDemoDates(db), 3600000).unref()
 }
 
-const { server } = createApp(db, { secure: SECURE_COOKIES === '1', trustProxy: TRUST_PROXY === '1', dist: path.join(root, 'dist') })
+const { server } = await createApp(db, { ai: await loadAi(), secure: SECURE_COOKIES === '1', trustProxy: TRUST_PROXY === '1', dist: path.join(root, 'dist') })
 server.on('error', (error) => {
   console.error(error.code === 'EADDRINUSE' ? `Port ${PORT} is in use. Close the other program, or set PORT to another number.` : error)
   process.exit(1)

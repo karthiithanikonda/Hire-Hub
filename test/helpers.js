@@ -1,12 +1,13 @@
+import { loadAi } from '../server/ai.js'
 import { createApp } from '../server/app.js'
 import { openDb } from '../server/db.js'
 import { demoEmail, demoPassword, seedDemo } from '../server/demo.js'
 
 /** Starts the real server on a free port with a database in memory. */
-export async function startServer({ limits = false } = {}) {
+export async function startServer({ limits = false, ai = true } = {}) {
   const db = openDb(':memory:')
   await seedDemo(db)
-  const { server, io } = createApp(db, { limits })
+  const { server, io } = await createApp(db, { limits, ai: ai ? await loadAi() : null })
   await new Promise((done) => server.listen(0, '127.0.0.1', done))
   const url = `http://127.0.0.1:${server.address().port}`
 
@@ -26,7 +27,11 @@ export async function startServer({ limits = false } = {}) {
       get: (path) => call('GET', path),
       post: (path, body = {}, headers) => call('POST', path, body, headers),
       put: (path, body = {}) => call('PUT', path, body),
-      delete: (path) => call('DELETE', path),
+      delete: (path, body) => call('DELETE', path, body),
+      pdf: async (bytes) => {
+        const res = await fetch(`${url}/api/resume`, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: bytes })
+        return { status: res.status, body: await res.json() }
+      },
       cookie: () => cookie,
     }
   }
