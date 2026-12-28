@@ -13,15 +13,11 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist node_modules (
-  echo Installing packages. This happens only the first time.
-  call npm install
-  if errorlevel 1 goto failed
-)
-if not exist dist\index.html (
-  call npm run build
-  if errorlevel 1 goto failed
-)
+echo Preparing Hire-Hub. The first time takes a few minutes.
+call npm install --no-audit --no-fund
+if errorlevel 1 goto failed
+call npm run build
+if errorlevel 1 goto failed
 echo Keep this window open while you use Hire-Hub.
 start "" /b cmd /c "timeout /t 3 /nobreak >nul & start http://localhost:4300"
 call npm start
